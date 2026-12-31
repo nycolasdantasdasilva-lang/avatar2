@@ -376,7 +376,11 @@ noBtn.Activated:Connect(function() overlay.Visible = false end)
 okBtn.Activated:Connect(function()
 local name = nameBox.Text:match("^%s*(.-)%s*$")
 if name == "" then return end
+if typeof(pending) == "Instance" then
 table.insert(bunker, {name = name, skin = pack_(pending)})
+else
+table.insert(bunker, {name = name, emote = pending.emote, anim = pending.anim})
+end
 overlay.Visible = false
 status.Text = saveFile() and (name .. " está no Bunker") or "Salvo só até fechar o jogo"
 end)
@@ -463,96 +467,110 @@ for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp then playerRow(p.UserId, p.Name, p.DisplayName, p) end
 end
 end
-local function tabBunker()
-clear()
-status.Text = #bunker > 0 and "Toque numa skin" or "Bunker vazio"
-for i, s in ipairs(bunker) do
-button(s.name, DARK, function()
-clear()
-status.Text = s.name
-useButtons(function() return unpack_(s.skin) end)
-button("Apagar do Bunker", DARK, function()
-table.remove(bunker, i)
-saveFile()
-tabBunker()
-end)
-button("Voltar", DARK, tabBunker)
-end, 36)
+local track, moveConn
+local function stopEmote()
+if moveConn then moveConn:Disconnect() moveConn = nil end
+if track then track:Stop() track = nil end
 end
+local function getObj(id)
+local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+return ok and objs and objs[1]
 end
-local SLOT = {[2] = "GraphicTShirt", [11] = "Shirt", [12] = "Pants", [17] = "Head", [79] = "Head",
-[18] = "Face", [27] = "Torso", [28] = "RightArm", [29] = "LeftArm", [30] = "LeftLeg", [31] = "RightLeg"}
-local ACC = {[8] = "Hat", [41] = "Hair", [42] = "Face", [43] = "Neck", [44] = "Shoulder", [45] = "Front",
-[46] = "Back", [47] = "Waist", [64] = "TShirt", [65] = "Shirt", [66] = "Pants", [67] = "Jacket",
-[68] = "Sweater", [69] = "Shorts", [70] = "LeftShoe", [71] = "RightShoe", [72] = "DressSkirt",
-[76] = "Eyebrow", [77] = "Eyelash"}
-local typed = {}
-local function tabBuild()
-clear()
-status.Text = "Digite os IDs (deixe vazio o que não mudar)"
-local fields = {
-{"Head", "Cabeça"}, {"Torso", "Tronco"}, {"LeftArm", "Braço esquerdo"}, {"RightArm", "Braço direito"},
-{"LeftLeg", "Perna esquerda"}, {"RightLeg", "Perna direita"},
-{"acc", "Acessórios (separe por vírgula)"}, {"clothes", "Roupas (separe por vírgula)"},
-{"roblox", "Itens do Roblox (separe por vírgula)"},
-}
-local boxes = {}
-for _, f in ipairs(fields) do
-local t = field(f[2])
-t.Text = typed[f[1]] or ""
-t:GetPropertyChangedSignal("Text"):Connect(function() typed[f[1]] = t.Text end)
-boxes[f[1]] = t
-end
-local function build()
+local function playEmote(id, name)
 local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
 if not hum then return end
-local d = (active or hum:GetAppliedDescription()):Clone()
-local acc, failed = d:GetAccessories(true), {}
-status.Text = "Montando..."
-for key, t in pairs(boxes) do
-for id in t.Text:gmatch("%d+") do
-id = tonumber(id)
-if table.find(BODY, key) then
-d[key] = id
-else
-local ok, info = pcall(Market.GetProductInfo, Market, id)
-local kind = ok and info.AssetTypeId
-if SLOT[kind] then
-d[SLOT[kind]] = id
-elseif ACC[kind] then
-local layered = kind >= 64
-table.insert(acc, {AssetId = id, AccessoryType = Enum.AccessoryType[ACC[kind]],
-IsLayered = layered, Order = layered and #acc + 1 or nil})
-else
-table.insert(failed, id)
-end
-end
-end
-end
-d:SetAccessories(acc, true)
-if #failed > 0 then status.Text = "ID não reconhecido: " .. table.concat(failed, ", ") end
-return d
-end
-useButtons(build)
-button("Adicionar para Bunker", RED, function()
-local d = build()
-if d then askSave(d) end
+if hum.RigType ~= Enum.HumanoidRigType.R15 then status.Text = "Emote precisa de avatar R15" return end
+stopEmote()
+local obj = getObj(id)
+local anim = obj and (obj:IsA("Animation") and obj or obj:FindFirstChildWhichIsA("Animation", true))
+if not anim then status.Text = "Não consegui carregar esse emote" return end
+local animator = hum:FindFirstChildOfClass("Animator") or hum
+local ok, t = pcall(function() return animator:LoadAnimation(anim) end)
+if not ok then status.Text = "O jogo bloqueou esse emote" return end
+track = t
+track.Priority = Enum.AnimationPriority.Action
+track.Looped = true
+track:Play()
+moveConn = hum:GetPropertyChangedSignal("MoveDirection"):Connect(function()
+if hum.MoveDirection.Magnitude > 0 then stopEmote() end
 end)
-button("Limpar campos", DARK, function() typed = {} tabBuild() end)
+status.Text = "Tocando: " .. name .. " (ID " .. id .. ")"
 end
-for i, t in ipairs({{"Copy Global", tabGlobal}, {"Copy Avatar", tabServer},
-{"Bunker", tabBunker}, {"Montar Skin", tabBuild}}) do
-local b = box("TextButton", side, 6, 6 + (i - 1) * 61, 88, 54, BLACK, t[1])
-stroke(b)
-b.Activated:Connect(function()
-overlay.Visible = false
-t[2]()
-end)
+local function playPack(ids, name)
+local char = lp.Character
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+local animate = char and char:FindFirstChild("Animate")
+if not hum or not animate then status.Text = "Esse jogo não deixa trocar animação" return end
+stopEmote()
+local n = 0
+for _, id in ipairs(ids) do
+local obj = getObj(id)
+if obj then
+local all = obj:GetDescendants()
+table.insert(all, obj)
+for _, sv in ipairs(all) do
+local mine = sv:IsA("StringValue") and animate:FindFirstChild(sv.Name)
+if mine then
+local first = sv:FindFirstChildWhichIsA("Animation")
+for _, a in ipairs(mine:GetChildren()) do
+local src = sv:FindFirstChild(a.Name) or first
+if a:IsA("Animation") and src then a.AnimationId = src.AnimationId n += 1 end
 end
-tabGlobal()
-end)
-if ok then
-aviso("Carregado! Toque no botão ID")
+end
+end
+end
+end
+animate.Disabled = true
+for _, t in ipairs(hum:GetPlayingAnimationTracks()) do t:Stop() end
+task.wait()
+animate.Disabled = false
+status.Text = n > 0 and ("Animação: " .. name) or "Não consegui carregar essa animação"
+end
+local function useSaved(e)
+if e.emote then playEmote(e.emote, e.name) else playPack(e.anim, e.name) end
+end
+
+local function searchCatalog(q, sub)
+local path = "/v1/search/items/details?Category=12&Subcategory=" .. sub .. "&Limit=10&Keyword=" .. Http:UrlEncode(q)
+local data = getJson("https://catalog.roblox.com" .. path) or getJson("https://catalog.roproxy.com" .. path)
+return data and data.data
+end
+local function showMotion(item, isEmote)
+clear()
+local entry
+if isEmote then
+entry = {emote = item.id}
 else
-aviso("Erro: " .. tostring(erro))
+local ids = {}
+for _, b in ipairs(item.bundledItems or {}) do
+if b.type == "Asset" then table.insert(ids, b.id) end
 end
+entry = {anim = ids}
+end
+entry.name = item.name
+status.Text = item.name
+row("TextLabel", item.name .. "\nID " .. item.id, 44)
+button("Usar", RED, function() useSaved(entry) end)
+button("Parar emote", DARK, stopEmote)
+button("Copiar ID", DARK, function() copy(tostring(item.id)) end)
+button("Adicionar para Bunker", RED, function() askSave(entry) end)
+useSaved(entry)
+end
+local function tabEmote()
+clear()
+status.Text = "Escreva o nome (em inglês acha mais)"
+local input = field("Nome do emote ou animação")
+local results = {}
+local function doSearch(isEmote)
+local q = input.Text
+if #q < 2 then status.Text = "Digite o nome" return end
+status.Text = "Procurando..."
+local myPage = page
+local found = searchCatalog(q, isEmote and 39 or 38)
+if myPage ~= page then return end
+for _, b in ipairs(results) do b:Destroy() end
+results = {}
+if not found then status.Text = "A busca falhou, tente em alguns segundos" return end
+status.Text = #found > 0 and "Toque para usar" or "Nada encontrado"
+for i, item in ipairs(found) do
+if i > 10 then brea
