@@ -573,4 +573,125 @@ results = {}
 if not found then status.Text = "A busca falhou, tente em alguns segundos" return end
 status.Text = #found > 0 and "Toque para usar" or "Nada encontrado"
 for i, item in ipairs(found) do
-if i > 10 then brea
+if i > 10 then break end
+table.insert(results, button(item.name .. "\nID " .. item.id, DARK, function() showMotion(item, isEmote) end, 38))
+end
+end
+button("Buscar Emote", RED, function() doSearch(true) end)
+button("Buscar Animação", RED, function() doSearch(false) end)
+button("Parar emote", DARK, stopEmote)
+end
+
+local function tabBunker()
+clear()
+status.Text = #bunker > 0 and "Toque numa skin" or "Bunker vazio"
+for i, s in ipairs(bunker) do
+if s.emote or s.anim then
+local b = button(s.name .. (s.emote and " (emote)" or " (animação)"), DARK, function() useSaved(s) end, 36)
+local x = box("TextButton", b, 254, 4, 28, 28, RED, "X")
+x.Activated:Connect(function()
+table.remove(bunker, i)
+saveFile()
+tabBunker()
+end)
+else
+button(s.name, DARK, function()
+clear()
+status.Text = s.name
+useButtons(function() return unpack_(s.skin) end)
+button("Apagar do Bunker", DARK, function()
+table.remove(bunker, i)
+saveFile()
+tabBunker()
+end)
+button("Voltar", DARK, tabBunker)
+end, 36)
+end
+end
+end
+local SLOT = {[2] = "GraphicTShirt", [11] = "Shirt", [12] = "Pants", [17] = "Head", [79] = "Head",
+[18] = "Face", [27] = "Torso", [28] = "RightArm", [29] = "LeftArm", [30] = "LeftLeg", [31] = "RightLeg"}
+local ACC = {[8] = "Hat", [41] = "Hair", [42] = "Face", [43] = "Neck", [44] = "Shoulder", [45] = "Front",
+[46] = "Back", [47] = "Waist", [64] = "TShirt", [65] = "Shirt", [66] = "Pants", [67] = "Jacket",
+[68] = "Sweater", [69] = "Shorts", [70] = "LeftShoe", [71] = "RightShoe", [72] = "DressSkirt",
+[76] = "Eyebrow", [77] = "Eyelash"}
+local typed = {}
+local function tabBuild()
+clear()
+status.Text = "Digite os IDs (deixe vazio o que não mudar)"
+local fields = {
+{"Head", "Cabeça"}, {"Torso", "Tronco"}, {"LeftArm", "Braço esquerdo"}, {"RightArm", "Braço direito"},
+{"LeftLeg", "Perna esquerda"}, {"RightLeg", "Perna direita"},
+{"acc", "Acessórios (separe por vírgula)"}, {"clothes", "Roupas (separe por vírgula)"},
+{"roblox", "Itens do Roblox (separe por vírgula)"},
+}
+local boxes = {}
+for _, f in ipairs(fields) do
+local t = field(f[2])
+t.Text = typed[f[1]] or ""
+t:GetPropertyChangedSignal("Text"):Connect(function() typed[f[1]] = t.Text end)
+boxes[f[1]] = t
+end
+local function build()
+local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+if not hum then return end
+local d = (active or hum:GetAppliedDescription()):Clone()
+local acc, failed = d:GetAccessories(true), {}
+status.Text = "Montando..."
+for key, t in pairs(boxes) do
+for id in t.Text:gmatch("%d+") do
+id = tonumber(id)
+if table.find(BODY, key) then
+d[key] = id
+else
+local ok, info = pcall(Market.GetProductInfo, Market, id)
+local kind = ok and info.AssetTypeId
+if SLOT[kind] then
+d[SLOT[kind]] = id
+elseif ACC[kind] then
+local layered = kind >= 64
+table.insert(acc, {AssetId = id, AccessoryType = Enum.AccessoryType[ACC[kind]],
+IsLayered = layered, Order = layered and #acc + 1 or nil})
+else
+table.insert(failed, id)
+end
+end
+end
+end
+d:SetAccessories(acc, true)
+if #failed > 0 then status.Text = "ID não reconhecido: " .. table.concat(failed, ", ") end
+return d
+end
+useButtons(build)
+button("Adicionar para Bunker", RED, function()
+local d = build()
+if d then askSave(d) end
+end)
+button("Limpar campos", DARK, function() typed = {} tabBuild() end)
+end
+local function tabMine()
+clear()
+status.Text = "Carregando sua skin..."
+local desc = active
+local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+if not desc and hum then pcall(function() desc = hum:GetAppliedDescription() end) end
+if not desc then pcall(function() desc = Players:GetHumanoidDescriptionFromUserId(lp.UserId) end) end
+if desc then showSkin(lp.UserId, lp.DisplayName .. " (@" .. lp.Name .. ")", desc)
+else status.Text = "Não consegui carregar. Tente de novo." end
+end
+for i, t in ipairs({{"Minha Skin", tabMine}, {"Copy Global", tabGlobal}, {"Copy Avatar", tabServer},
+{"Bunker", tabBunker}, {"Montar Skin", tabBuild}, {"Emotes", tabEmote}}) do
+local b = box("TextButton", side, 6, 6 + (i - 1) * 40, 88, 36, BLACK, t[1])
+stroke(b)
+b.Activated:Connect(function()
+overlay.Visible = false
+t[2]()
+end)
+end
+tabGlobal()
+end)
+if ok then
+aviso("Carregado! Toque no botão ID")
+else
+aviso("Erro: " .. tostring(erro))
+end
