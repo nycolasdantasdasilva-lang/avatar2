@@ -675,7 +675,6 @@ status.Text = "Carregando sua skin..."
 local desc = active
 local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
 if not desc and hum then pcall(function() desc = hum:GetAppliedDescription() end) end
-if not desc then pcall(function() desc = Players:GetHumanoidDescriptionFromUserId(lp.UserId) end) end
 if desc then showSkin(lp.UserId, lp.DisplayName .. " (@" .. lp.Name .. ")", desc)
 else status.Text = "Não consegui carregar. Tente de novo." end
 end
